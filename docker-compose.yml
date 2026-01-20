@@ -1,0 +1,87 @@
+# ================================
+# SINTIA - Docker Compose
+# ================================
+# Levanta: API + MySQL + phpMyAdmin
+# 
+# Uso:
+#   docker-compose up -d        # Iniciar servicios
+#   docker-compose down         # Detener servicios
+#   docker-compose logs -f api  # Ver logs de la API
+# ================================
+
+services:
+  # ============ BASE DE DATOS ============
+  db:
+    image: mysql:8.0
+    container_name: sintia-mysql
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${DB_PASSWORD:-sintia2025}
+      MYSQL_DATABASE: ${DB_NAME:-triatek}
+      MYSQL_CHARSET: utf8mb4
+      MYSQL_COLLATION: utf8mb4_unicode_ci
+    ports:
+      - "3306:3306"
+    volumes:
+      - mysql_data:/var/lib/mysql
+      - ./init-db:/docker-entrypoint-initdb.d  # Scripts SQL iniciales
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - sintia-network
+
+  # ============ API FASTAPI ============
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: sintia-api
+    restart: unless-stopped
+    environment:
+      - DB_HOST=db
+      - DB_PORT=3306
+      - DB_USER=root
+      - DB_PASSWORD=${DB_PASSWORD:-sintia2025}
+      - DB_NAME=${DB_NAME:-triatek}
+      - SECRET_KEY=${SECRET_KEY:-clave-secreta-desarrollo}
+      - DEBUG=true
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./app:/app/app  # Hot reload en desarrollo
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - sintia-network
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+
+  # ============ PHPMYADMIN (opcional) ============
+  phpmyadmin:
+    image: phpmyadmin:latest
+    container_name: sintia-phpmyadmin
+    restart: unless-stopped
+    environment:
+      PMA_HOST: db
+      PMA_PORT: 3306
+      MYSQL_ROOT_PASSWORD: ${DB_PASSWORD:-sintia2025}
+    ports:
+      - "8080:80"
+    depends_on:
+      - db
+    networks:
+      - sintia-network
+
+# ============ VOLÚMENES ============
+volumes:
+  mysql_data:
+    name: sintia-mysql-data
+
+# ============ REDES ============
+networks:
+  sintia-network:
+    name: sintia-network
+    driver: bridge
